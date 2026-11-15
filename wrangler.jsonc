@@ -1,0 +1,38 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Worker de l'appli elle-même — distinct de worker/wrangler.toml, qui ne
+	// déploie que le planificateur de synchro (service séparé, "pronos-sync").
+	"name": "les-p-tits-prono-d-hugo",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-11-15",
+	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"services": [
+		{
+			// Liaison vers soi-même, requise par OpenNext pour la revalidation —
+			// le nom doit être identique à "name" ci-dessus.
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "les-p-tits-prono-d-hugo"
+		}
+	],
+	// Valeurs non secrètes seulement — tout le reste (clé de service Supabase,
+	// clés VAPID, clés des fournisseurs de données sportives...) est posé par
+	// `.github/workflows/deploy-app.yml` via `wrangler secret put`, jamais ici
+	// (ce fichier est versionné sur GitHub).
+	"vars": {
+		// L'anon key Supabase est conçue pour être publique (protégée par RLS),
+		// comme son équivalent NEXT_PUBLIC_* déjà exposé au navigateur.
+		"NEXT_PUBLIC_SUPABASE_URL": "https://fubgapghkagjicxmtbdy.supabase.co",
+		"NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZ1YmdhcGdoa2FnamljeG10YmR5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc0MDQ5MzEsImV4cCI6MjEwMjk4MDkzMX0.Jo_CgJg2J_7ZFvOKFulrnKXeiCtnhaz3YLszatPhl9A",
+		// Identifiant de ligue ESPN pour le Top 14 — public, déjà en dur dans
+		// `src/lib/providers/espn.ts` à titre d'exemple de valeur attendue.
+		"ESPN_RUGBY_LEAGUE_ID": "270559"
+	}
+	// Cache incrémental (R2) et optimisation d'image (binding "images") pas
+	// activés pour ce premier déploiement : l'appli est quasi entièrement en
+	// rendu dynamique (force-dynamic), pas de régénération statique à mettre
+	// en cache. À ajouter plus tard si besoin, sans rien casser.
+}

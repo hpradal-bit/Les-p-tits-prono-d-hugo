@@ -1,0 +1,103 @@
+# ============================================================================
+# Déploiement de l'appli elle-même sur Cloudflare Workers
+# ----------------------------------------------------------------------------
+# Remplace Vercel (compte bloqué "fair use" depuis le 2 novembre, action
+# utilisateur requise que Vercel seul peut lever). Même raison que
+# deploy-worker.yml : le connecteur Cloudflare de cette session n'expose que
+# la lecture, et le réseau de cette session bloque l'API Cloudflare — GitHub,
+# lui, atteint les deux.
+#
+# Secrets à régler une seule fois dans le dépôt
+# (Settings → Secrets and variables → Actions) :
+#
+#   CLOUDFLARE_API_TOKEN       déjà présent (utilisé par deploy-worker.yml)
+#   SYNC_SECRET                déjà présent (même valeur que chez Vercel)
+#   SUPABASE_SERVICE_ROLE_KEY  à copier depuis Vercel (Settings → Env Vars)
+#   ADMIN_EMAILS               idem
+#   VAPID_SUBJECT              idem — NE PAS régénérer : casserait les push
+#   VAPID_PRIVATE_KEY          déjà envoyées à tous les navigateurs abonnés
+#   NEXT_PUBLIC_VAPID_PUBLIC_KEY
+#   HIGHLIGHTLY_KEY            idem
+#   APISPORTS_KEY              idem
+#   GIPHY_API_KEY              idem (facultatif : fonctionnalité Giphy seule concernée)
+#
+# NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY et
+# ESPN_RUGBY_LEAGUE_ID ne sont pas des secrets (conçus pour être publics) :
+# posés directement dans wrangler.jsonc, jamais ici.
+# ============================================================================
+
+name: Déployer l'appli (Cloudflare)
+
+on:
+  push:
+    branches: [claude/ptits-pronos-hugo-u3nry4]
+    paths-ignore:
+      - "worker/**"
+  workflow_dispatch:
+
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Vérifier le jeton Cloudflare
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Le secret CLOUDFLARE_API_TOKEN est vide ou absent du dépôt."
+            exit 1
+          fi
+          code=$(curl -s -o /tmp/verify.json -w '%{http_code}' \
+            -H "Authorization: Bearer $TOKEN" \
+            https://api.cloudflare.com/client/v4/user/tokens/verify)
+          echo "Cloudflare répond : HTTP $code"
+          cat /tmp/verify.json; echo
+          if [ "$code" != "200" ]; then
+            echo "::error::Cloudflare refuse ce jeton."
+            exit 1
+          fi
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Construire pour Cloudflare
+        run: npm run cf:build
+
+      # Deux étapes, et l'ordre compte, même raison que deploy-worker.yml :
+      # un secret ne peut pas être posé sur un Worker qui n'existe pas encore.
+      - name: Déployer le Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: deploy
+
+      - name: Poser les secrets
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          secrets: |
+            SUPABASE_SERVICE_ROLE_KEY
+            ADMIN_EMAILS
+            SYNC_SECRET
+            VAPID_SUBJECT
+            VAPID_PRIVATE_KEY
+            NEXT_PUBLIC_VAPID_PUBLIC_KEY
+            HIGHLIGHTLY_KEY
+            APISPORTS_KEY
+            GIPHY_API_KEY
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+          HIGHLIGHTLY_KEY: ${{ secrets.HIGHLIGHTLY_KEY }}
+          APISPORTS_KEY: ${{ secrets.APISPORTS_KEY }}
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}

@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  images: {
+    // L'optimiseur d'images intégré de Next.js appelle `sharp` (binaire
+    // natif) côté serveur — incompatible avec l'environnement Cloudflare
+    // Workers (`next/image` casserait au premier avatar affiché). Les
+    // images du jeu sont de petits avatars/logos : l'optimisation serveur
+    // n'apporte rien qui justifie le risque, on la désactive partout.
+    unoptimized: true,
+  },
   experimental: {
     /**
      * Le cache client des routes dynamiques.
