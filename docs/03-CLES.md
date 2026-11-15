@@ -13,10 +13,10 @@
 
 | Quoi | Adresse |
 |---|---|
-| **L'application** (celle à donner aux joueurs) | `https://les-p-tits-prono-d-hugo.vercel.app` |
+| **L'application** (celle à donner aux joueurs) | `https://les-p-tits-prono-d-hugo.hpradal.workers.dev` |
 | Espace admin — synchronisation | `…/admin/synchronisation` |
 | Espace admin — notifications | `…/admin/push-settings` |
-| Hébergement du site | vercel.com → projet `les-p-tits-prono-d-hugo` |
+| Hébergement du site | dash.cloudflare.com → Workers → `les-p-tits-prono-d-hugo` (depuis le 15 novembre — Vercel bloqué "fair use", voir `docs/05-ETAT.md`) |
 | Base de données | supabase.com → projet `pronos-top14` (`fubgapghkagjicxmtbdy`) |
 | Planificateur | dash.cloudflare.com → Workers → `pronos-sync` |
 
@@ -44,38 +44,35 @@ sont de simples identifiants. Les noter fait gagner du temps.
 
 ## Les secrets, et où ils habitent
 
+**Depuis le 15 novembre, tout vit chez GitHub** (Settings → Secrets and
+variables → Actions du dépôt), jamais chez Vercel (compte bloqué, voir
+`docs/05-ETAT.md`) : `.github/workflows/deploy-app.yml` les pose sur le
+Worker (`wrangler secret put`) à chaque déploiement.
+
 | Nom | Où il est enregistré | Sans lui |
 |---|---|---|
-| `THESPORTSDB_KEY` | Vercel → Settings → Environment Variables | Plus de fournisseur principal : bascule sur Highlightly ou ESPN |
-| `HIGHLIGHTLY_KEY` | Vercel → Settings → Environment Variables | Plus de second fournisseur : bascule directement sur ESPN |
-| `VAPID_PRIVATE_KEY` | Vercel → Settings → Environment Variables | Aucune notification ne part |
-| `SYNC_SECRET` | Vercel **et** Cloudflare (même valeur des deux côtés) | Le planificateur reçoit un 401 |
-| `APISPORTS_KEY` | Vercel → Settings → Environment Variables | Plus de dernier recours (limité aux saisons 2022-2024 en gratuit) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Vercel uniquement — **jamais** dans un `NEXT_PUBLIC_*` | Le serveur ne peut plus écrire |
-| `CLOUDFLARE_API_TOKEN` | GitHub → Settings → Secrets and variables → Actions | Le planificateur ne peut plus être redéployé |
+| `THESPORTSDB_KEY` | — (plus utilisée, TheSportsDB retiré de la chaîne) | — |
+| `HIGHLIGHTLY_KEY` | GitHub → Settings → Secrets and variables → Actions | Plus de fournisseur principal : bascule directement sur ESPN |
+| `VAPID_PRIVATE_KEY` | GitHub → Settings → Secrets and variables → Actions | Aucune notification ne part |
+| `SYNC_SECRET` | GitHub, posé sur **les deux** Workers (`les-p-tits-prono-d-hugo` et `pronos-sync`) | Le planificateur reçoit un 401 |
+| `APISPORTS_KEY` | GitHub → Settings → Secrets and variables → Actions | Plus de dernier recours (limité aux saisons 2022-2024 en gratuit) |
+| `SUPABASE_SERVICE_ROLE_KEY` | GitHub → Settings → Secrets and variables → Actions — **jamais** dans un `NEXT_PUBLIC_*` | Le serveur ne peut plus écrire |
+| `ADMIN_EMAILS` | GitHub → Settings → Secrets and variables → Actions | Plus personne ne voit l'espace admin |
+| `GIPHY_API_KEY` | GitHub → Settings → Secrets and variables → Actions | Seule la fonctionnalité Giphy est touchée |
+| `CLOUDFLARE_API_TOKEN` | GitHub → Settings → Secrets and variables → Actions | Plus aucun déploiement, ni l'appli ni le planificateur |
 
-Les deux secrets rangés chez **GitHub** (`CLOUDFLARE_API_TOKEN` et une copie de
-`SYNC_SECRET`) servent au déploiement automatique du planificateur : c'est
-GitHub qui pousse le Worker chez Cloudflare, pas une ligne de commande.
-
-### Vercel marque certaines variables « Sensitive »
-
-Une variable marquée ainsi est **définitivement illisible**, y compris pour
-toi. Le `sk_live_a12…` affiché en gris n'est qu'un exemple, pas ta valeur.
-
-**Conséquence :** si tu perds un secret marqué *Sensitive*, il ne se retrouve
-pas — il se **remplace**. Génère une nouvelle valeur, écris-la aux deux
-endroits, redéploie.
+**Ne jamais régénérer `VAPID_PRIVATE_KEY`/`NEXT_PUBLIC_VAPID_PUBLIC_KEY`** sans
+y être forcé : la paire est déjà distribuée à tous les navigateurs abonnés aux
+notifications — la changer invalide tous les abonnements existants (chaque
+joueur doit se réabonner).
 
 ### Une variable modifiée n'atteint pas un déploiement déjà en ligne
 
-C'est le piège qui a coûté le plus de temps sur ce projet, deux fois. Après
-avoir ajouté ou changé une variable chez Vercel :
-
-> **Deployments → les trois points `···` de la première ligne → Redeploy**
-
-Sans ça, l'application continue de tourner avec l'ancienne valeur, sans rien
-signaler.
+Après avoir ajouté ou changé un secret GitHub, rien ne se passe tout seul :
+il faut redéclencher le déploiement (`workflow_dispatch` sur
+`.github/workflows/deploy-app.yml`, ou repousser un commit) pour que
+`wrangler secret put` l'écrive sur le Worker. Sans ça, l'application continue
+de tourner avec l'ancienne valeur, sans rien signaler.
 
 ---
 
@@ -147,7 +144,7 @@ npx web-push generate-vapid-keys
 ```
 
 La **publique** (87 caractères) va dans `/admin/push-settings`.
-La **privée** (43 caractères) va dans `VAPID_PRIVATE_KEY` chez Vercel.
+La **privée** (43 caractères) va dans le secret GitHub `VAPID_PRIVATE_KEY`.
 
 Les deux doivent venir de la **même génération** : dépareillées, le service de
 push répond `403 VapidPkHashMismatch`. L'écran d'administration le vérifie
@@ -162,8 +159,10 @@ périmé est détecté et remplacé automatiquement.
 node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 ```
 
-À écrire **aux deux endroits** — Vercel (`SYNC_SECRET`) et Cloudflare (secret
-du Worker `pronos-sync`) — puis redéployer côté Vercel.
+À écrire comme secret GitHub `SYNC_SECRET` : les deux workflows
+(`deploy-app.yml` et `deploy-worker.yml`) le posent chacun sur leur Worker à
+partir de la même valeur — jamais besoin de le saisir à deux endroits
+différents, juste de redéclencher les deux déploiements après l'avoir changé.
 
 ### La clé API-Sports
 

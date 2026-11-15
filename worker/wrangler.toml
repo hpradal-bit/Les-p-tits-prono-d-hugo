@@ -70,9 +70,12 @@ workers_dev = false
 crons = ["*/2 * * * *"]
 
 [vars]
-# L'application déployée. L'adresse *stable* du projet, jamais celle d'un
-# déploiement (`…-31pu34bf8-…`), qui change à chaque mise en ligne.
-APP_URL = "https://les-p-tits-prono-d-hugo.vercel.app"
+# L'application déployée. Basculé de Vercel vers Cloudflare Workers le 15
+# novembre (compte Vercel bloqué "fair use", sans action possible depuis la
+# session qui a fait la migration — voir .github/workflows/deploy-app.yml).
+# L'adresse *stable* du Worker (son nom ne change jamais entre deux
+# déploiements, contrairement à une URL de déploiement Vercel).
+APP_URL = "https://les-p-tits-prono-d-hugo.hpradal.workers.dev"
 # Heure UTC du passage quotidien (calendrier + classement). 4 h UTC = 6 h à
 # Paris en été : les matchs de la veille sont terminés et corrigés.
 DAILY_HOUR_UTC = "4"

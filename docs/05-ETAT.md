@@ -7,14 +7,28 @@ Fichier de reprise. À lire en début de session, avec `CLAUDE.md` et
 
 | | |
 |---|---|
-| Application en ligne | https://les-p-tits-prono-d-hugo.vercel.app |
+| Application en ligne | https://les-p-tits-prono-d-hugo.hpradal.workers.dev |
 | Branche de travail | `claude/ptits-pronos-hugo-u3nry4` |
 | Projet Supabase | `pronos-top14` — ref `fubgapghkagjicxmtbdy`, région eu-west-1 |
-| Projet Vercel | `les-p-tits-prono-d-hugo`, équipe `hugo1-9892`, plan Hobby |
+| Hébergement | Cloudflare Workers (`les-p-tits-prono-d-hugo`), déployé par `.github/workflows/deploy-app.yml` |
 | J1 du Top 14 | samedi 5 septembre 2026 |
 
-Les secrets ne vivent que dans les variables d'environnement Vercel et dans
-`.env.local` (ignoré par git). Ne jamais les écrire ici.
+**15 novembre — migration Vercel → Cloudflare Workers** : le projet Vercel
+(`les-p-tits-prono-d-hugo`, équipe `hugo1-9892`, plan Hobby) a été bloqué
+"fair use" le 2 novembre, sans action possible depuis une session Claude —
+seul le compte peut lever ce blocage. L'appli est repassée par Cloudflare
+Workers (déjà utilisé pour le planificateur de synchro, `worker/`), avec le
+même mécanisme de déploiement : GitHub Actions, un jeton `CLOUDFLARE_API_TOKEN`
+déjà présent dans les secrets du dépôt. Voir `wrangler.jsonc`,
+`open-next.config.ts` et `.github/workflows/deploy-app.yml` à la racine.
+Next.js est passé de 16.3.2 à 16.4.6 dans la foulée : seule plage compatible
+avec un adaptateur Cloudflare supportant le middleware Node.js (`proxy.ts`,
+obligatoire depuis Next 16 — plus d'option "edge" pour ce fichier).
+
+Les secrets ne vivent que dans les secrets GitHub Actions du dépôt (onglet
+Settings → Secrets and variables → Actions), posés sur le Worker à chaque
+déploiement (`wrangler secret put`), et dans `.env.local`/`.dev.vars`
+(ignorés par git). Ne jamais les écrire ici.
 
 ## Scores figés : cause trouvée et corrigée (16 septembre)
 
