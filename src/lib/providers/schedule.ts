@@ -27,6 +27,41 @@ export function computeLocksAt(kickoffAt: string | Date, minutesBeforeKickoff: n
   return new Date(kickoff.getTime() - minutes * MINUTE_MS).toISOString();
 }
 
+/**
+ * `locks_at` d'une JOURNÉE entière = coup d'envoi du PREMIER match − délai
+ * configuré, le même pour tous les matchs de la journée — jamais le coup
+ * d'envoi de chacun pris isolément.
+ *
+ * Demande explicite de l'hôte (20 décembre) : avant, chaque match se
+ * verrouillait à son propre coup d'envoi, ce qui laissait un match du
+ * dimanche soir ouvert au pari alors que ceux du samedi avaient déjà
+ * commencé — et, à l'inverse, un Duel ou un Sabotage posé contre un joueur
+ * devenait visible dès qu'UN SEUL match de la journée avait commencé, pas
+ * forcément le sien. Un seul verrouillage par journée referme tout d'un
+ * coup, en même temps que les super-pouvoirs (`round-lock.ts`,
+ * `loadRoundFirstLockTime`) — les deux utilisent maintenant exactement la
+ * même notion de « premier match de la journée ».
+ *
+ * `kickoffs` ne doit contenir que des horaires dignes de confiance : à
+ * l'appelant de ne passer que les matchs confirmés s'il y en a (sinon, à
+ * défaut, tous) — cette fonction ne fait que le minimum, elle ne sait pas
+ * distinguer un vrai coup d'envoi d'un horaire provisoire.
+ */
+export function computeRoundLocksAt(
+  kickoffs: readonly (string | Date)[],
+  minutesBeforeKickoff: number,
+): string {
+  if (kickoffs.length === 0) {
+    throw new Error("computeRoundLocksAt : aucun match fourni.");
+  }
+  const earliest = kickoffs.reduce((min, k) => {
+    const t = new Date(k).getTime();
+    if (Number.isNaN(t)) throw new Error(`Coup d'envoi illisible : ${String(k)}`);
+    return t < min ? t : min;
+  }, Number.POSITIVE_INFINITY);
+  return computeLocksAt(new Date(earliest), minutesBeforeKickoff);
+}
+
 /** La date locale (`YYYY-MM-DD`) d'un instant, dans le fuseau du championnat. */
 export function localDateKey(instant: string | Date, timeZone = COMPETITION_TIMEZONE): string {
   const date = new Date(instant);

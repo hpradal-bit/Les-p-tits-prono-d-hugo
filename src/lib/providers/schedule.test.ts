@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   compactDate,
   computeLocksAt,
+  computeRoundLocksAt,
   evaluateWindow,
   groupByWeekend,
   localDateKey,
@@ -23,6 +24,36 @@ test("verrouillage : le délai vient du barème, pas d'une constante", () => {
   assert.equal(computeLocksAt(kickoff, 15), "2026-09-05T18:50:00.000Z");
   assert.equal(computeLocksAt(kickoff, 1440), "2026-09-04T19:05:00.000Z");
   assert.equal(computeLocksAt(kickoff, 0), kickoff);
+});
+
+// --- Verrouillage par journée ------------------------------------------------
+
+test("computeRoundLocksAt : verrouille sur le PREMIER match, jamais le sien propre", () => {
+  const kickoffs = [
+    "2026-09-06T13:00:00.000Z", // samedi 14h
+    "2026-09-06T15:30:00.000Z",
+    "2026-09-07T18:00:00.000Z", // dimanche 20h, le plus tardif
+  ];
+  // Même verrouillage pour les trois, calculé sur le plus matinal (13h) − 5 min.
+  assert.equal(computeRoundLocksAt(kickoffs, 5), "2026-09-06T12:55:00.000Z");
+});
+
+test("computeRoundLocksAt : l'ordre des matchs fournis ne change rien", () => {
+  const kickoffs = ["2026-09-07T18:00:00.000Z", "2026-09-06T13:00:00.000Z"];
+  assert.equal(computeRoundLocksAt(kickoffs, 5), computeRoundLocksAt([...kickoffs].reverse(), 5));
+});
+
+test("computeRoundLocksAt : un seul match se comporte comme computeLocksAt", () => {
+  const kickoff = "2026-09-06T13:00:00.000Z";
+  assert.equal(computeRoundLocksAt([kickoff], 5), computeLocksAt(kickoff, 5));
+});
+
+test("computeRoundLocksAt : sans aucun match, lève plutôt que de verrouiller n'importe quand", () => {
+  assert.throws(() => computeRoundLocksAt([], 5), /aucun match/);
+});
+
+test("computeRoundLocksAt : une date illisible parmi d'autres lève aussi", () => {
+  assert.throws(() => computeRoundLocksAt(["2026-09-06T13:00:00.000Z", "bientôt"], 5), /illisible/);
 });
 
 test("verrouillage : une date illisible lève, elle ne produit pas de NaN", () => {

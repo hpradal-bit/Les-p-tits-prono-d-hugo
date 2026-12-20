@@ -6,7 +6,10 @@
  *      passer `kickoff_confirmed = true` et recalculer `locks_at` ;
  *   2. importer les matchs qu'on n'a pas encore, phase retour comprise (J14 à
  *      J26), en créant les journées manquantes ;
- *   3. mémoriser les correspondances d'identifiants dans `external_refs`.
+ *   3. **réaligner le verrouillage de chaque journée touchée sur son premier
+ *      match** (`reconcileRoundLocks`, demande de l'hôte le 20 décembre) —
+ *      jamais un verrouillage par match pris isolément ;
+ *   4. mémoriser les correspondances d'identifiants dans `external_refs`.
  *
  * Elle ne touche ni aux scores ni aux points.
  */
@@ -31,6 +34,7 @@ import {
   insertRounds,
   loadSeasonFixtures,
   loadSeasonRounds,
+  reconcileRoundLocks,
   type NewFixture,
 } from "./fixtures-repo.ts";
 import { closeRun, openRun, recordProviderUsage, type SyncRunResult } from "./runs.ts";
@@ -218,6 +222,11 @@ export async function syncCalendar(
   let fixturesUpdated = 0;
   let roundsCreated = 0;
 
+  // Journées dont un match a pu changer (patch appliqué ou création) : leur
+  // verrouillage commun (`reconcileRoundLocks`) doit être rejoué à la fin,
+  // jamais calculé fixture par fixture.
+  const roundsToReconcile = new Set<string>();
+
   /** Matchs inconnus en base : candidats à la création (phase retour). */
   const toCreate: { incoming: ProviderFixture; homeTeamId: string; awayTeamId: string }[] = [];
   /** Correspondances de match à écrire une fois tout validé. */
@@ -258,6 +267,9 @@ export async function syncCalendar(
 
     if (!options.dryRun) await applyFixturePatch(sb, existing.id, plan.patch);
     fixturesUpdated += 1;
+    if (plan.patch.kickoff_at || plan.patch.kickoff_confirmed !== undefined) {
+      roundsToReconcile.add(existing.roundId);
+    }
   }
 
   // --- Phase retour : créer les journées puis les matchs manquants ----------
@@ -319,6 +331,7 @@ export async function syncCalendar(
         externalId: candidate.incoming.externalId,
       });
       if (candidate.incoming.kickoffPrecise) kickoffsConfirmed += 1;
+      roundsToReconcile.add(round.id);
     }
 
     if (!options.dryRun && rows.length > 0) {
@@ -334,6 +347,15 @@ export async function syncCalendar(
     } else {
       fixturesCreated = rows.length;
     }
+  }
+
+  // --- Verrouillage commun par journée ---------------------------------------
+  // Toujours après les deux boucles ci-dessus : c'est seulement maintenant
+  // qu'on sait, pour chaque journée touchée, quel est VRAIMENT son premier
+  // match à cet instant.
+  if (!options.dryRun && roundsToReconcile.size > 0) {
+    const reconciled = await reconcileRoundLocks(sb, [...roundsToReconcile], ctx.lockMinutes);
+    if (reconciled > 0) changes.push(`${reconciled} verrouillage(s) réaligné(s) sur le premier match de leur journée`);
   }
 
   // --- Mémorisation des correspondances -------------------------------------
