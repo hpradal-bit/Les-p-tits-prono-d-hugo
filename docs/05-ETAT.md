@@ -7,27 +7,43 @@ Fichier de reprise. À lire en début de session, avec `CLAUDE.md` et
 
 | | |
 |---|---|
-| Application en ligne | https://les-p-tits-prono-d-hugo.hpradal.workers.dev |
+| Application en ligne | https://les-p-tits-prono-d-hugo.vercel.app |
 | Branche de travail | `claude/ptits-pronos-hugo-u3nry4` |
 | Projet Supabase | `pronos-top14` — ref `fubgapghkagjicxmtbdy`, région eu-west-1 |
-| Hébergement | Cloudflare Workers (`les-p-tits-prono-d-hugo`), déployé par `.github/workflows/deploy-app.yml` |
+| Hébergement | **Vercel**, à nouveau — `les-p-tits-prono-d-hugo`, équipe `hugo1-9892`, plan Hobby |
 | J1 du Top 14 | samedi 5 septembre 2026 |
 
-**15 novembre — migration Vercel → Cloudflare Workers** : le projet Vercel
-(`les-p-tits-prono-d-hugo`, équipe `hugo1-9892`, plan Hobby) a été bloqué
-"fair use" le 2 novembre, sans action possible depuis une session Claude —
-seul le compte peut lever ce blocage. L'appli est repassée par Cloudflare
-Workers (déjà utilisé pour le planificateur de synchro, `worker/`), avec le
-même mécanisme de déploiement : GitHub Actions, un jeton `CLOUDFLARE_API_TOKEN`
-déjà présent dans les secrets du dépôt. Voir `wrangler.jsonc`,
-`open-next.config.ts` et `.github/workflows/deploy-app.yml` à la racine.
-Next.js est passé de 16.3.2 à 16.4.6 dans la foulée : seule plage compatible
-avec un adaptateur Cloudflare supportant le middleware Node.js (`proxy.ts`,
-obligatoire depuis Next 16 — plus d'option "edge" pour ce fichier).
+**15 novembre → 20 décembre — aller-retour Vercel ↔ Cloudflare Workers.**
+Le 2 novembre, le projet Vercel a été bloqué "fair use", sans action
+possible depuis une session Claude. Le 15 novembre, l'appli est repassée
+par Cloudflare Workers (déjà utilisé pour le planificateur de synchro,
+`worker/`), même mécanisme de déploiement (GitHub Actions,
+`CLOUDFLARE_API_TOKEN`) — voir `wrangler.jsonc`, `open-next.config.ts` et
+`.github/workflows/deploy-app.yml` à la racine, et le passage de Next.js
+16.3.2 à 16.4.6 qui a accompagné ce changement (seule plage compatible avec
+un adaptateur Cloudflare supportant le middleware Node.js de `proxy.ts`).
 
-Les secrets ne vivent que dans les secrets GitHub Actions du dépôt (onglet
-Settings → Secrets and variables → Actions), posés sur le Worker à chaque
-déploiement (`wrangler secret put`), et dans `.env.local`/`.dev.vars`
+**Mais Vercel s'est débloqué tout seul entre-temps** (les deux commits du
+15 novembre sont passés en production sans qu'on fasse quoi que ce soit —
+confirmé le 20 décembre, aucune erreur/trafic normal sur `get_runtime_errors`
+/`get_runtime_logs`), et personne n'a jamais ajouté les secrets requis côté
+Cloudflare (`SUPABASE_SERVICE_ROLE_KEY` et consorts, voir
+`.github/workflows/deploy-app.yml`). Résultat, du 15/11 au 20/12 : le
+planificateur de synchro (`worker/`) pointait sur l'appli Cloudflare — qui
+rejetait chaque appel faute de secrets — alors que les joueurs utilisaient
+l'appli Vercel (fonctionnelle, secrets en place). Plus aucune synchro
+(calendrier, scores, classement, rappels, notifications) pendant plus d'un
+mois ; les pronostics eux-mêmes continuaient de s'écrire (RLS, côté joueur,
+indépendant du planificateur). `worker/wrangler.toml` est reremis sur
+Vercel le 20 décembre. **Le code Cloudflare (`wrangler.jsonc`,
+`open-next.config.ts`, `deploy-app.yml`) reste dans le dépôt, prêt à
+reservir si Vercel se rebloque — mais plus jamais sans y poser les secrets
+en même temps.**
+
+Les secrets ne vivent que dans les variables d'environnement Vercel (projet
+actif), les secrets GitHub Actions du dépôt (voie de secours Cloudflare,
+onglet Settings → Secrets and variables → Actions), et dans
+`.env.local`/`.dev.vars`
 (ignorés par git). Ne jamais les écrire ici.
 
 ## Scores figés : cause trouvée et corrigée (16 septembre)

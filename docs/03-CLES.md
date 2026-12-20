@@ -13,10 +13,10 @@
 
 | Quoi | Adresse |
 |---|---|
-| **L'application** (celle à donner aux joueurs) | `https://les-p-tits-prono-d-hugo.hpradal.workers.dev` |
+| **L'application** (celle à donner aux joueurs) | `https://les-p-tits-prono-d-hugo.vercel.app` |
 | Espace admin — synchronisation | `…/admin/synchronisation` |
 | Espace admin — notifications | `…/admin/push-settings` |
-| Hébergement du site | dash.cloudflare.com → Workers → `les-p-tits-prono-d-hugo` (depuis le 15 novembre — Vercel bloqué "fair use", voir `docs/05-ETAT.md`) |
+| Hébergement du site | vercel.com → projet `les-p-tits-prono-d-hugo` — **à nouveau**, Vercel s'est débloqué tout seul le 15 novembre ; voie de secours Cloudflare toujours dans le dépôt (`wrangler.jsonc`), voir `docs/05-ETAT.md` avant d'y rebasculer |
 | Base de données | supabase.com → projet `pronos-top14` (`fubgapghkagjicxmtbdy`) |
 | Planificateur | dash.cloudflare.com → Workers → `pronos-sync` |
 
@@ -44,22 +44,26 @@ sont de simples identifiants. Les noter fait gagner du temps.
 
 ## Les secrets, et où ils habitent
 
-**Depuis le 15 novembre, tout vit chez GitHub** (Settings → Secrets and
-variables → Actions du dépôt), jamais chez Vercel (compte bloqué, voir
-`docs/05-ETAT.md`) : `.github/workflows/deploy-app.yml` les pose sur le
-Worker (`wrangler secret put`) à chaque déploiement.
+**De nouveau chez Vercel** (Settings → Environment Variables) pour tout ce
+qui fait tourner l'appli elle-même — Vercel s'est débloqué tout seul le 15
+novembre, voir `docs/05-ETAT.md` pour l'histoire complète et pourquoi il ne
+faut JAMAIS rebasculer `worker/wrangler.toml` sur Cloudflare sans y avoir
+d'abord posé les mêmes secrets. Les secrets GitHub (Settings → Secrets and
+variables → Actions du dépôt) ne servent plus qu'au planificateur
+(`pronos-sync`, toujours sur Cloudflare) et restent la voie de secours
+prête pour l'appli si Vercel se rebloque un jour (`deploy-app.yml`).
 
 | Nom | Où il est enregistré | Sans lui |
 |---|---|---|
 | `THESPORTSDB_KEY` | — (plus utilisée, TheSportsDB retiré de la chaîne) | — |
-| `HIGHLIGHTLY_KEY` | GitHub → Settings → Secrets and variables → Actions | Plus de fournisseur principal : bascule directement sur ESPN |
-| `VAPID_PRIVATE_KEY` | GitHub → Settings → Secrets and variables → Actions | Aucune notification ne part |
-| `SYNC_SECRET` | GitHub, posé sur **les deux** Workers (`les-p-tits-prono-d-hugo` et `pronos-sync`) | Le planificateur reçoit un 401 |
-| `APISPORTS_KEY` | GitHub → Settings → Secrets and variables → Actions | Plus de dernier recours (limité aux saisons 2022-2024 en gratuit) |
-| `SUPABASE_SERVICE_ROLE_KEY` | GitHub → Settings → Secrets and variables → Actions — **jamais** dans un `NEXT_PUBLIC_*` | Le serveur ne peut plus écrire |
-| `ADMIN_EMAILS` | GitHub → Settings → Secrets and variables → Actions | Plus personne ne voit l'espace admin |
-| `GIPHY_API_KEY` | GitHub → Settings → Secrets and variables → Actions | Seule la fonctionnalité Giphy est touchée |
-| `CLOUDFLARE_API_TOKEN` | GitHub → Settings → Secrets and variables → Actions | Plus aucun déploiement, ni l'appli ni le planificateur |
+| `HIGHLIGHTLY_KEY` | Vercel → Settings → Environment Variables | Plus de fournisseur principal : bascule directement sur ESPN |
+| `VAPID_PRIVATE_KEY` | Vercel → Settings → Environment Variables | Aucune notification ne part |
+| `SYNC_SECRET` | Vercel **et** GitHub (secret posé sur le Worker `pronos-sync`), même valeur des deux côtés | Le planificateur reçoit un 401 |
+| `APISPORTS_KEY` | Vercel → Settings → Environment Variables | Plus de dernier recours (limité aux saisons 2022-2024 en gratuit) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Vercel → Settings → Environment Variables — **jamais** dans un `NEXT_PUBLIC_*` | Le serveur ne peut plus écrire |
+| `ADMIN_EMAILS` | Vercel → Settings → Environment Variables | Plus personne ne voit l'espace admin |
+| `GIPHY_API_KEY` | Vercel → Settings → Environment Variables | Seule la fonctionnalité Giphy est touchée |
+| `CLOUDFLARE_API_TOKEN` | GitHub → Settings → Secrets and variables → Actions | Plus aucun déploiement du planificateur (`pronos-sync`) |
 
 **Ne jamais régénérer `VAPID_PRIVATE_KEY`/`NEXT_PUBLIC_VAPID_PUBLIC_KEY`** sans
 y être forcé : la paire est déjà distribuée à tous les navigateurs abonnés aux
@@ -68,11 +72,14 @@ joueur doit se réabonner).
 
 ### Une variable modifiée n'atteint pas un déploiement déjà en ligne
 
-Après avoir ajouté ou changé un secret GitHub, rien ne se passe tout seul :
-il faut redéclencher le déploiement (`workflow_dispatch` sur
-`.github/workflows/deploy-app.yml`, ou repousser un commit) pour que
-`wrangler secret put` l'écrive sur le Worker. Sans ça, l'application continue
-de tourner avec l'ancienne valeur, sans rien signaler.
+Après avoir ajouté ou changé une variable chez Vercel :
+
+> **Deployments → les trois points `···` de la première ligne → Redeploy**
+
+Sans ça, l'application continue de tourner avec l'ancienne valeur, sans rien
+signaler. (Pour un secret GitHub, côté voie de secours Cloudflare : il faut
+redéclencher `workflow_dispatch` sur `.github/workflows/deploy-app.yml`, ou
+repousser un commit, pour que `wrangler secret put` l'écrive sur le Worker.)
 
 ---
 
@@ -144,7 +151,7 @@ npx web-push generate-vapid-keys
 ```
 
 La **publique** (87 caractères) va dans `/admin/push-settings`.
-La **privée** (43 caractères) va dans le secret GitHub `VAPID_PRIVATE_KEY`.
+La **privée** (43 caractères) va dans `VAPID_PRIVATE_KEY` chez Vercel.
 
 Les deux doivent venir de la **même génération** : dépareillées, le service de
 push répond `403 VapidPkHashMismatch`. L'écran d'administration le vérifie
@@ -159,10 +166,9 @@ périmé est détecté et remplacé automatiquement.
 node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 ```
 
-À écrire comme secret GitHub `SYNC_SECRET` : les deux workflows
-(`deploy-app.yml` et `deploy-worker.yml`) le posent chacun sur leur Worker à
-partir de la même valeur — jamais besoin de le saisir à deux endroits
-différents, juste de redéclencher les deux déploiements après l'avoir changé.
+À écrire **aux deux endroits** — Vercel (`SYNC_SECRET`) et GitHub (secret du
+Worker `pronos-sync`) — puis redéployer côté Vercel et redéclencher
+`deploy-worker.yml`.
 
 ### La clé API-Sports
 

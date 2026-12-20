@@ -70,12 +70,29 @@ workers_dev = false
 crons = ["*/2 * * * *"]
 
 [vars]
-# L'application déployée. Basculé de Vercel vers Cloudflare Workers le 15
-# novembre (compte Vercel bloqué "fair use", sans action possible depuis la
-# session qui a fait la migration — voir .github/workflows/deploy-app.yml).
-# L'adresse *stable* du Worker (son nom ne change jamais entre deux
-# déploiements, contrairement à une URL de déploiement Vercel).
-APP_URL = "https://les-p-tits-prono-d-hugo.hpradal.workers.dev"
+# L'application déployée.
+#
+# Basculé vers Cloudflare Workers le 15 novembre (compte Vercel bloqué "fair
+# use" à l'époque, sans action possible depuis la session qui a fait la
+# migration — voir .github/workflows/deploy-app.yml). REVENU sur Vercel le
+# 20 décembre : Vercel s'est débloqué tout seul entre-temps (déploiements du
+# 15 novembre passés en production sans action de personne, confirmé par
+# `get_runtime_errors`/`get_runtime_logs` : aucune erreur, trafic normal),
+# mais ce Worker pointait encore sur Cloudflare — qui, lui, n'a jamais reçu
+# les secrets nécessaires (`SUPABASE_SERVICE_ROLE_KEY` etc., voir
+# docs/03-CLES.md), donc CHAQUE appel de ce planificateur échouait en
+# silence depuis le 15 novembre. `sync_runs` le confirme : plus une seule
+# ligne entre le 15/11 15h22 et le 20/12. Les pronostics (écriture directe
+# du joueur, RLS) continuaient de fonctionner sur Vercel ; rien de ce qui
+# dépend de ce Worker (calendrier, scores en direct, classement, rappels de
+# verrouillage, notifications) ne se mettait plus à jour.
+#
+# Si Vercel se rebloque un jour, la bonne adresse Cloudflare de secours est
+# toujours `https://les-p-tits-prono-d-hugo.hpradal.workers.dev` — mais ne
+# jamais y rebasculer sans AUSSI y poser les secrets manquants en même temps
+# (voir le commentaire d'en-tête de .github/workflows/deploy-app.yml),
+# sous peine de reproduire exactement cette panne.
+APP_URL = "https://les-p-tits-prono-d-hugo.vercel.app"
 # Heure UTC du passage quotidien (calendrier + classement). 4 h UTC = 6 h à
 # Paris en été : les matchs de la veille sont terminés et corrigés.
 DAILY_HOUR_UTC = "4"
