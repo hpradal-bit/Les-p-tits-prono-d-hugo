@@ -94,39 +94,31 @@ async function projectEvents(leagueId: Uuid, competitionId: Uuid): Promise<void>
   if (error && error.code !== "23505") throw error;
 }
 
-/** Code du pouvoir porté par un événement `power_declared`. */
-function powerCodeOf(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") return null;
-  const code = (payload as Record<string, unknown>).power_code;
-  return typeof code === "string" ? code : null;
-}
-
 /**
  * Écarte les `power_declared` dont la JOURNÉE ENTIÈRE (tous ses matchs,
  * `round_id`) n'a pas encore verrouillé.
  *
- * Savoir qu'un joueur a posé un Sabotage sur un match avant que celui-ci se
- * joue renseignerait les autres au moment de pronostiquer : le fil deviendrait
- * un canal de renseignement. Pire : révéler un pouvoir dès le coup d'envoi de
- * SON PROPRE match laisse une fenêtre de riposte ouverte sur tout AUTRE match
- * de la même journée pas encore verrouillé — d'où le passage au dernier
- * verrouillage de la journée (`round-lock.ts`). Les autres événements passent
- * sans condition.
+ * Savoir qu'un joueur a posé un pouvoir avant que la journée se joue
+ * renseignerait les autres au moment de pronostiquer : le fil deviendrait un
+ * canal de renseignement. Tous les pouvoirs sont concernés, Duel compris —
+ * demande explicite de l'hôte le 20 décembre, après avoir vu un Duel visible
+ * chez sa cible quelques minutes après sa déclaration, bien avant le
+ * verrouillage. L'ancienne exception (« le Duel ne vise aucun match, il ne
+ * renseigne personne ») ne tenait plus dès lors que les deux joueurs voient
+ * leur propre engagement immédiatement ailleurs (bandeau « Mes pronos »,
+ * réservé à son auteur et à sa cible) : le Fil, lui, est public à toute la
+ * ligue, donc soumis à la même règle que tout le reste.
  *
- * Exception demandée par l'hôte : le Duel sort immédiatement, jamais retenu
- * par le verrouillage. Il ne vise aucun match précis (il compare le total de
- * la journée une fois réglée) et les deux joueurs engagés le voient déjà
- * l'un l'autre dès la déclaration (bandeau « Mes pronos ») — l'annoncer au
- * Fil ne renseigne personne sur un match encore ouvert, contrairement au
- * Sabotage ou à l'Espion.
+ * Toutes les journées verrouillent maintenant d'un seul coup, sur leur
+ * PREMIER match (`computeRoundLocksAt`, `sync/calendar.ts`) : le dernier
+ * verrouillage de la journée (`round-lock.ts`) et le premier sont donc
+ * devenus la même date — plus de fenêtre de riposte possible.
  */
 async function withoutUnstartedPowers(
   admin: ReturnType<typeof createAdminClient>,
   events: Array<Record<string, unknown>>,
 ): Promise<Array<Record<string, unknown>>> {
-  const powerEvents = events.filter(
-    (e) => e.kind === "power_declared" && powerCodeOf(e.payload) !== "duel",
-  );
+  const powerEvents = events.filter((e) => e.kind === "power_declared");
   if (powerEvents.length === 0) return events;
 
   const roundIds = [
@@ -141,18 +133,17 @@ async function withoutUnstartedPowers(
 
   const now = new Date();
   return events.filter((e) => {
-    if (e.kind !== "power_declared" || powerCodeOf(e.payload) === "duel") return true;
+    if (e.kind !== "power_declared") return true;
     const revealAt = revealTimes.get(e.round_id as string) ?? null;
     return isPowerPublic(revealAt, now);
   });
 }
 
 /**
- * Retire du fil les pouvoirs déclarés dont le match n'a pas encore commencé.
- *
- * Jumelle de `withoutUnstartedPowers`, mais côté lecture : elle regarde des
- * publications déjà créées, là où l'autre regarde des événements à créer.
- * Même exception pour le Duel — cf. le commentaire là-bas.
+ * Retire du fil les pouvoirs déclarés dont la journée n'a pas encore
+ * verrouillé. Jumelle de `withoutUnstartedPowers`, mais côté lecture : elle
+ * regarde des publications déjà créées, là où l'autre regarde des
+ * événements à créer. Mêmes règles, Duel compris — cf. le commentaire là-bas.
  */
 async function keepStartedPowerPosts(
   sb: Awaited<ReturnType<typeof createClient>>,
@@ -161,10 +152,7 @@ async function keepStartedPowerPosts(
 ): Promise<Array<Record<string, unknown>>> {
   type EventShape = { kind?: string; payload?: unknown; round_id?: string };
 
-  const powerPosts = posts.filter((p) => {
-    const event = one<EventShape>(p.event);
-    return event?.kind === "power_declared" && powerCodeOf(event.payload) !== "duel";
-  });
+  const powerPosts = posts.filter((p) => one<EventShape>(p.event)?.kind === "power_declared");
   if (powerPosts.length === 0) return posts;
 
   const roundIds = new Set<string>();
@@ -173,15 +161,16 @@ async function keepStartedPowerPosts(
     if (event?.round_id) roundIds.add(event.round_id);
   }
 
-  // Révélé par le dernier verrouillage de la journée entière, pas par le
-  // seul match visé ni par le premier coup d'envoi — même règle que
-  // `withoutUnstartedPowers` ci-dessus, cf. `round-lock.ts`.
+  // Révélé par le verrouillage de la journée entière — depuis que toutes les
+  // journées verrouillent d'un seul coup sur leur premier match
+  // (`computeRoundLocksAt`), c'est exactement la même date que le dernier
+  // verrouillage ci-dessous (`round-lock.ts`).
   const revealTimes = await loadRoundRevealTimes(sb, [...roundIds]);
 
   const now = new Date();
   return posts.filter((p) => {
     const event = one<EventShape>(p.event);
-    if (event?.kind !== "power_declared" || powerCodeOf(event.payload) === "duel") return true;
+    if (event?.kind !== "power_declared") return true;
     const revealAt = revealTimes.get(event.round_id ?? "") ?? null;
     return isPowerPublic(revealAt, now);
   });

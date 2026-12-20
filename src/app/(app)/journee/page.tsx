@@ -41,6 +41,7 @@ import { PowerDigestBanner } from "./_components/power-digest-banner";
 import { RoundPointsSummary } from "./_components/round-points-summary";
 import { buildPowerDigest } from "@/lib/powers/digest";
 import { loadRoundRevealTime, loadRoundFirstLockTime } from "@/lib/powers/round-lock";
+import { isPowerPublic } from "@/lib/powers/visibility";
 import { isLockedAt } from "@/lib/predictions/lock";
 import { loadDuelBattle } from "@/lib/powers/battle-queries";
 import { RoundNav } from "./_components/round-nav";
@@ -115,6 +116,7 @@ export default async function JourneePage({
     standingsData,
     appSettings,
     powerAdjustments,
+    roundRevealAt,
   ] =
     await Promise.all([
       listOpenQuestionsWithAnswer(admin, seasonId, viewer.id),
@@ -132,6 +134,10 @@ export default async function JourneePage({
       ),
       loadSettings(admin),
       loadPowerAdjustmentsByFixture(admin, viewer.id, seasonId),
+      // Révélé une fois la journée verrouillée (son PREMIER match, désormais
+      // identique au dernier, cf. `computeRoundLocksAt`) — nécessaire ici
+      // AVANT `myUsages` : voir le correctif juste en dessous.
+      loadRoundRevealTime(admin, currentRoundId),
     ]);
 
   const vapidKey = setting<string>(appSettings, "push_notifications.vapid_public_key", "");
@@ -140,22 +146,28 @@ export default async function JourneePage({
     (b) => !b.question.roundId || b.question.roundId === currentRoundId,
   );
 
-  // Avant ce correctif, seul l'auteur d'un pouvoir le voyait dans son propre
-  // bandeau — la cible (Pierre, visé par le Duel de Hugo) n'avait absolument
-  // rien pour savoir qu'elle était engagée, ni où elle en était. On regarde
-  // donc aussi les pouvoirs dont le viewer est la CIBLE, avec une exception :
-  // l'Espion reste réservé à son auteur (c'est tout l'intérêt du secret —
-  // une cible qui saurait qu'elle est observée changerait son comportement),
-  // alors que le Duel et le Sabotage n'ont rien à cacher une fois déclarés.
+  // La cible d'un pouvoir (Pierre, visé par le Duel de Hugo) doit pouvoir le
+  // voir dans son propre bandeau — mais pas avant que la journée ait
+  // verrouillé (`roundRevealAt`), sinon elle apprend qu'elle est visée
+  // pendant qu'elle pronostique encore, exactement ce que le Fil et la
+  // notification différée (`power-sweep.ts`) lui interdisent déjà par
+  // ailleurs (rapport de l'hôte, 20 décembre : un Duel vu par sa cible 5
+  // minutes après sa déclaration). L'auteur, lui, voit toujours sa propre
+  // déclaration tout de suite — rien à cacher à soi-même.
+  //
+  // L'Espion reste réservé à son auteur quoi qu'il arrive (c'est tout
+  // l'intérêt du secret), même après verrouillage.
   //
   // Un joueur peut désormais avoir PLUSIEURS usages actifs à la fois sur la
   // même journée (plus de plafond "un seul pouvoir actif par journée", voir
   // `declarePower`) : `find` (singulier) devient `filter` (pluriel), même
   // logique de visibilité initiateur/cible, appliquée à chaque usage.
+  const roundIsPublic = isPowerPublic(roundRevealAt);
   const myUsages = roundUsages.filter(
     (u) =>
       (u.state === "declared" || u.state === "accepted") &&
-      (u.initiatorId === viewer.id || (u.targetId === viewer.id && u.powerCode !== "spy")),
+      (u.initiatorId === viewer.id ||
+        (u.targetId === viewer.id && u.powerCode !== "spy" && roundIsPublic)),
   );
   const roleOf = (u: (typeof myUsages)[number]): "initiator" | "target" =>
     u.targetId === viewer.id && u.initiatorId !== viewer.id ? "target" : "initiator";
@@ -271,10 +283,7 @@ export default async function JourneePage({
       },
     ]),
   );
-  // Révélé une fois la journée ENTIÈREMENT verrouillée (dernier `locks_at`
-  // parmi tous les matchs de `currentRoundId`), jamais au premier coup
-  // d'envoi ni au seul match visé : cf. `round-lock.ts`.
-  const roundRevealAt = await loadRoundRevealTime(admin, currentRoundId);
+  // `roundRevealAt` est déjà chargé plus haut (nécessaire avant `myUsages`).
   // Au-delà du premier verrouillage de la journée, plus aucune annulation :
   // c'est le même instant où `declarePower` refuse toute nouvelle déclaration
   // (cf. `actions.ts`).
