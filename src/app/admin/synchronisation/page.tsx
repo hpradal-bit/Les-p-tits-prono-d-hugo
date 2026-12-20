@@ -30,8 +30,12 @@ const STATUS_LABELS: Record<string, string> = {
   skipped: "⏭️",
 };
 
+function minutesSince(iso: string): number {
+  return Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+}
+
 function ago(iso: string): string {
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  const minutes = minutesSince(iso);
   if (minutes < 1) return "à l'instant";
   if (minutes < 60) return `il y a ${minutes} min`;
   const hours = Math.round(minutes / 60);
@@ -87,6 +91,20 @@ export default async function SynchronisationPage() {
     };
   });
 
+  // Pouls du planificateur (voir /api/push/dispatch) : écrit à CHAQUE réveil
+  // du Worker Cloudflare, sans condition — le seul signal qui dit « le
+  // planificateur arrive bien jusqu'à CETTE appli », indépendamment de toute
+  // synchro calendrier/direct (légitimement silencieuses des heures durant
+  // hors saison de match). Sans ce signal, un mauvais APP_URL côté Worker
+  // (incident du 15 novembre : plus d'un mois de silence total, personne ne
+  // s'en est rendu compte) ne se voyait nulle part — ce bandeau existe pour
+  // que ça ne se reproduise jamais sans alerte visible ici.
+  const lastPing = setting<string | null>(settings, "ops.last_dispatch_ping", null);
+  const pingMinutesAgo = lastPing ? minutesSince(lastPing) : null;
+  // Le Worker se réveille toutes les 2 minutes : 10 minutes de marge absorbe
+  // un redémarrage ou une latence Cloudflare sans fausse alerte.
+  const plannerStale = pingMinutesAgo === null || pingMinutesAgo > 10;
+
   const aliases = setting<Record<string, string>>(settings, "sync.team_aliases", {});
   const aliasCount = Object.keys(aliases).length;
   const hasTheSportsDb = Boolean(process.env.THESPORTSDB_KEY);
@@ -106,6 +124,21 @@ export default async function SynchronisationPage() {
         </span>
         <h1 className="font-display text-[26px] leading-none text-ink">Synchronisation</h1>
       </header>
+
+      {plannerStale && (
+        <Card className="flex flex-col gap-2 border-l-[3px] border-l-wrong p-4">
+          <Label>⛔️ Planificateur injoignable</Label>
+          <p className="text-[13.5px] leading-relaxed text-ink">
+            {lastPing
+              ? `Aucun signal du planificateur Cloudflare depuis ${ago(lastPing)} — il devrait appeler cette appli toutes les 2 minutes.`
+              : "Aucun signal du planificateur Cloudflare n'a jamais été reçu."}{" "}
+            Vérifie <code className="font-mono text-[12px]">APP_URL</code> dans{" "}
+            <code className="font-mono text-[12px]">worker/wrangler.toml</code> — c&apos;est
+            exactement la panne du 15 novembre au 20 décembre : le Worker pointait sur une
+            appli sans ses secrets, en silence, plus d&apos;un mois.
+          </p>
+        </Card>
+      )}
 
       <Card className="flex flex-col gap-2 p-4">
         <Label>État</Label>
