@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadRoundPointsSummary, hasUsedPowerOnFixture } from "./queries.ts";
+import { loadRoundPointsSummary, hasUsedPowerOnFixture, hasActivePowerAgainstTarget } from "./queries.ts";
 
 /**
  * Faux client minimal pour `loadRoundPointsSummary` : chaque table un
@@ -239,5 +239,74 @@ describe("hasUsedPowerOnFixture — même pouvoir, jamais deux fois sur le même
     const sb = fakeClient(db);
     const used = await hasUsedPowerOnFixture(sb, "hugo", "power-oracle", "fx-1");
     assert.equal(used, false);
+  });
+});
+
+describe("hasActivePowerAgainstTarget — un seul Duel ou Sabotage contre un même joueur à la fois", () => {
+  it("vrai : Pierre a déjà un Duel actif contre Hugo, peu importe qui l'a posé", async () => {
+    const db = makeDb();
+    db.power_usages.push({
+      initiator_id: "marc", power_id: "power-duel", target_id: "hugo",
+      round_id: "round-9", state: "declared",
+    });
+
+    const sb = fakeClient(db);
+    // Un AUTRE joueur (gohu) tente de défier Hugo sur la même journée.
+    const already = await hasActivePowerAgainstTarget(sb, "power-duel", "hugo", { roundId: "round-9" });
+    assert.equal(already, true);
+  });
+
+  it("faux : aucun Duel actif contre ce joueur sur cette journée", async () => {
+    const db = makeDb();
+    db.power_usages.push({
+      initiator_id: "marc", power_id: "power-duel", target_id: "hugo",
+      round_id: "round-8", state: "declared", // une AUTRE journée
+    });
+
+    const sb = fakeClient(db);
+    const already = await hasActivePowerAgainstTarget(sb, "power-duel", "hugo", { roundId: "round-9" });
+    assert.equal(already, false);
+  });
+
+  it("un Duel annulé ne bloque plus personne", async () => {
+    const db = makeDb();
+    db.power_usages.push({
+      initiator_id: "marc", power_id: "power-duel", target_id: "hugo",
+      round_id: "round-9", state: "cancelled",
+    });
+
+    const sb = fakeClient(db);
+    const already = await hasActivePowerAgainstTarget(sb, "power-duel", "hugo", { roundId: "round-9" });
+    assert.equal(already, false);
+  });
+
+  it("Sabotage : vrai seulement sur le MÊME match, faux sur un autre match de la même journée", async () => {
+    const db = makeDb();
+    db.power_usages.push({
+      initiator_id: "marc", power_id: "power-sabotage", target_id: "hugo",
+      round_id: "round-9", state: "declared", snapshot_before: { fixtureId: "fx-1" },
+    });
+
+    const sb = fakeClient(db);
+    assert.equal(
+      await hasActivePowerAgainstTarget(sb, "power-sabotage", "hugo", { fixtureId: "fx-1" }),
+      true,
+    );
+    assert.equal(
+      await hasActivePowerAgainstTarget(sb, "power-sabotage", "hugo", { fixtureId: "fx-2" }),
+      false,
+    );
+  });
+
+  it("ne bloque pas un AUTRE pouvoir (l'Espion reste libre à plusieurs contre le même joueur)", async () => {
+    const db = makeDb();
+    db.power_usages.push({
+      initiator_id: "marc", power_id: "power-spy", target_id: "hugo",
+      round_id: "round-9", state: "declared",
+    });
+
+    const sb = fakeClient(db);
+    const already = await hasActivePowerAgainstTarget(sb, "power-duel", "hugo", { roundId: "round-9" });
+    assert.equal(already, false);
   });
 });

@@ -448,6 +448,39 @@ export async function hasUsedPowerOnFixture(
 }
 
 /**
+ * Un joueur ne peut avoir qu'un seul Duel actif contre lui à la fois, quel
+ * que soit l'adversaire qui le pose — et un seul Sabotage à la fois sur un
+ * MÊME match. Demande de l'hôte le 26 décembre : le premier posé l'emporte,
+ * le second doit être refusé avec un message clair plutôt qu'accepté en
+ * plus, silencieusement. Seuls ces deux pouvoirs : l'Espion, lui, ne prive
+ * personne de rien à être posé par plusieurs joueurs à la fois.
+ *
+ * Portée différente selon le pouvoir — jamais de fixtureId pour le Duel (il
+ * compare le total de la journée, pas un match), toujours un fixtureId pour
+ * le Sabotage : à l'appelant de fournir le bon.
+ */
+export async function hasActivePowerAgainstTarget(
+  sb: SupabaseClient,
+  powerId: string,
+  targetId: string,
+  scope: { roundId: string } | { fixtureId: string },
+): Promise<boolean> {
+  const query = sb
+    .from("power_usages")
+    .select("id")
+    .eq("power_id", powerId)
+    .eq("target_id", targetId)
+    .in("state", [...CONSUMING_STATES]);
+
+  const { data, error } =
+    "roundId" in scope
+      ? await query.eq("round_id", scope.roundId).limit(1)
+      : await query.eq("snapshot_before->>fixtureId", scope.fixtureId).limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/**
  * Le même décompte, mais pour tous les joueurs d'un coup — la matière des
  * compteurs affichés au bas du classement. Une seule requête : à six joueurs
  * et cinq pouvoirs, filtrer par joueur n'apporterait rien.

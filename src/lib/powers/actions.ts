@@ -16,6 +16,7 @@ import {
   loadUsageCounts,
   loadRoundUsages,
   hasUsedPowerOnFixture,
+  hasActivePowerAgainstTarget,
 } from "./queries.ts";
 import { applyResolution } from "./resolve.ts";
 import { buildQuotas, quotaRefusal, FALLBACK_MAX_USES, quotaResetAt, QUOTA_RESET_KEY } from "./quota.ts";
@@ -166,6 +167,32 @@ export async function declarePower(
       standings,
     });
     if (!validation.valid) return { ok: false, message: validation.error ?? "Déclaration invalide." };
+  }
+
+  // Un même joueur ne peut pas se retrouver avec deux Duels contre lui, ni
+  // deux Sabotages sur le même match, quels que soient leurs auteurs —
+  // demande de l'hôte le 26 décembre. Le premier posé l'emporte : le second
+  // est refusé avec un message explicite plutôt qu'accepté en plus. Placé
+  // après `validateDeclaration` ci-dessus : pour le Sabotage, ça garantit
+  // que `parsed.data.fixtureId` est déjà renseigné (sinon refusé juste
+  // avant), pas besoin de revérifier ici.
+  if (parsed.data.targetId && (power.code === "duel" || power.code === "sabotage")) {
+    const scope =
+      power.code === "duel"
+        ? { roundId: parsed.data.roundId }
+        : { fixtureId: parsed.data.fixtureId as string };
+    const targetAlreadyHit = await hasActivePowerAgainstTarget(
+      admin,
+      power.id,
+      parsed.data.targetId,
+      scope,
+    );
+    if (targetAlreadyHit) {
+      return {
+        ok: false,
+        message: `Impossible : ce joueur a déjà un ${power.name} contre lui.`,
+      };
+    }
   }
 
   // Le rang d'utilisation est figé dans le snapshot : relever le plafond plus
