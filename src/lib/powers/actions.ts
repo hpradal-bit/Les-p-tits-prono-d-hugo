@@ -176,11 +176,30 @@ export async function declarePower(
   // après `validateDeclaration` ci-dessus : pour le Sabotage, ça garantit
   // que `parsed.data.fixtureId` est déjà renseigné (sinon refusé juste
   // avant), pas besoin de revérifier ici.
+  //
+  // Précision du même jour : si la cible a déjà un Duel actif contre elle,
+  // le Sabotage s'étend à TOUTE la journée, pas seulement au match visé —
+  // pour ne pas la défavoriser. Une cible déjà engagée dans un Duel joue
+  // déjà son total de points de la journée entière ; la laisser sabotable
+  // sur plusieurs matchs différents cumulerait les pertes contre elle,
+  // quand un joueur sans Duel contre lui ne risque qu'un seul Sabotage à la
+  // fois sur un seul match. Sans Duel en cours contre elle, la portée reste
+  // celle du match visé, comme avant.
   if (parsed.data.targetId && (power.code === "duel" || power.code === "sabotage")) {
-    const scope =
-      power.code === "duel"
+    let scope: { roundId: string } | { fixtureId: string };
+    if (power.code === "duel") {
+      scope = { roundId: parsed.data.roundId };
+    } else {
+      const duelPowerId = powers.find((p) => p.code === "duel")?.id;
+      const targetAlreadyDueled =
+        duelPowerId !== undefined &&
+        (await hasActivePowerAgainstTarget(admin, duelPowerId, parsed.data.targetId, {
+          roundId: parsed.data.roundId,
+        }));
+      scope = targetAlreadyDueled
         ? { roundId: parsed.data.roundId }
         : { fixtureId: parsed.data.fixtureId as string };
+    }
     const targetAlreadyHit = await hasActivePowerAgainstTarget(
       admin,
       power.id,
