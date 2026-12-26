@@ -169,48 +169,57 @@ export async function declarePower(
     if (!validation.valid) return { ok: false, message: validation.error ?? "Déclaration invalide." };
   }
 
-  // Un même joueur ne peut pas se retrouver avec deux Duels contre lui, ni
-  // deux Sabotages sur le même match, quels que soient leurs auteurs —
-  // demande de l'hôte le 26 décembre. Le premier posé l'emporte : le second
-  // est refusé avec un message explicite plutôt qu'accepté en plus. Placé
-  // après `validateDeclaration` ci-dessus : pour le Sabotage, ça garantit
-  // que `parsed.data.fixtureId` est déjà renseigné (sinon refusé juste
-  // avant), pas besoin de revérifier ici.
-  //
-  // Précision du même jour : si la cible a déjà un Duel actif contre elle,
-  // le Sabotage s'étend à TOUTE la journée, pas seulement au match visé —
-  // pour ne pas la défavoriser. Une cible déjà engagée dans un Duel joue
-  // déjà son total de points de la journée entière ; la laisser sabotable
-  // sur plusieurs matchs différents cumulerait les pertes contre elle,
-  // quand un joueur sans Duel contre lui ne risque qu'un seul Sabotage à la
-  // fois sur un seul match. Sans Duel en cours contre elle, la portée reste
-  // celle du match visé, comme avant.
-  if (parsed.data.targetId && (power.code === "duel" || power.code === "sabotage")) {
-    let scope: { roundId: string } | { fixtureId: string };
-    if (power.code === "duel") {
-      scope = { roundId: parsed.data.roundId };
-    } else {
-      const duelPowerId = powers.find((p) => p.code === "duel")?.id;
-      const targetAlreadyDueled =
-        duelPowerId !== undefined &&
-        (await hasActivePowerAgainstTarget(admin, duelPowerId, parsed.data.targetId, {
-          roundId: parsed.data.roundId,
-        }));
-      scope = targetAlreadyDueled
-        ? { roundId: parsed.data.roundId }
-        : { fixtureId: parsed.data.fixtureId as string };
-    }
-    const targetAlreadyHit = await hasActivePowerAgainstTarget(
+  // Un même joueur ne peut pas se retrouver avec deux Duels contre lui,
+  // quels que soient leurs auteurs — demande de l'hôte le 26 décembre. Le
+  // premier posé l'emporte : le second est refusé avec un message explicite
+  // plutôt qu'accepté en plus.
+  if (parsed.data.targetId && power.code === "duel") {
+    const targetAlreadyDueled = await hasActivePowerAgainstTarget(
       admin,
       power.id,
       parsed.data.targetId,
-      scope,
+      { roundId: parsed.data.roundId },
     );
-    if (targetAlreadyHit) {
+    if (targetAlreadyDueled) {
       return {
         ok: false,
         message: `Impossible : ce joueur a déjà un ${power.name} contre lui.`,
       };
+    }
+  }
+
+  // Le Sabotage, lui, n'a de limite que pour protéger une cible déjà
+  // engagée dans un Duel — la règle a changé deux fois le même jour, celle-
+  // ci est la version retenue. Une cible SANS Duel contre elle peut être
+  // sabotée sans aucune limite, même deux fois sur le même match par deux
+  // joueurs différents : rien ne la met en danger plus qu'un Sabotage à la
+  // fois ne saurait déjà le faire. Une cible AVEC un Duel actif contre elle
+  // joue tout son total de points de la journée : elle ne peut alors
+  // recevoir qu'UN SEUL Sabotage, tous matchs confondus, pour toute la
+  // journée — pas plus, pour ne pas cumuler les pertes contre quelqu'un
+  // déjà à risque ailleurs.
+  if (parsed.data.targetId && power.code === "sabotage") {
+    const duelPowerId = powers.find((p) => p.code === "duel")?.id;
+    const targetAlreadyDueled =
+      duelPowerId !== undefined &&
+      (await hasActivePowerAgainstTarget(admin, duelPowerId, parsed.data.targetId, {
+        roundId: parsed.data.roundId,
+      }));
+
+    if (targetAlreadyDueled) {
+      const targetAlreadySabotagedThisRound = await hasActivePowerAgainstTarget(
+        admin,
+        power.id,
+        parsed.data.targetId,
+        { roundId: parsed.data.roundId },
+      );
+      if (targetAlreadySabotagedThisRound) {
+        return {
+          ok: false,
+          message:
+            "Impossible : ce joueur a un Duel actif contre lui, il ne peut recevoir qu'un seul Sabotage par journée.",
+        };
+      }
     }
   }
 
