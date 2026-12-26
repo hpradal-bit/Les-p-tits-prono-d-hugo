@@ -267,7 +267,16 @@ export async function syncCalendar(
 
     if (!options.dryRun) await applyFixturePatch(sb, existing.id, plan.patch);
     fixturesUpdated += 1;
-    if (plan.patch.kickoff_at || plan.patch.kickoff_confirmed !== undefined) {
+    // N'IMPORTE quel patch sur ce match peut affecter le verrouillage commun
+    // de sa journée — pas seulement kickoff_at/kickoff_confirmed. Oubli
+    // découvert le 26 décembre : `planCalendarUpdate` recalcule lui-même
+    // `locks_at` INDIVIDUELLEMENT dès qu'il diverge de son propre coup
+    // d'envoi (ligne ~115 de reconcile.ts) — ignorer ce seul cas laissait
+    // `reconcileRoundLocks` ne JAMAIS se redéclencher le jour où ce
+    // recalcul individuel défaisait le verrouillage commun posé la veille,
+    // redonnant silencieusement à chaque match son propre verrouillage au
+    // fil des synchros quotidiennes suivantes.
+    if (Object.keys(plan.patch).length > 0) {
       roundsToReconcile.add(existing.roundId);
     }
   }

@@ -167,4 +167,35 @@ describe("verrouillage d'une journée sur son premier match", () => {
     assert.equal(byId.f2.locks_at, "2026-11-07T12:55:00.000Z");
     assert.equal(byId.f3.locks_at, "2026-11-07T12:55:00.000Z");
   });
+
+  test("une resynchro SANS rien de nouveau ne défait jamais le verrouillage commun déjà posé", async () => {
+    // Régression du 26 décembre, constatée en prod : `planCalendarUpdate`
+    // recalcule lui-même un `locks_at` INDIVIDUEL dès qu'il diverge du coup
+    // d'envoi propre à CE match (reconcile.ts) — exactement ce que le
+    // verrouillage commun fait exprès. Sans redéclencher `reconcileRoundLocks`
+    // à chaque fois qu'UN SEUL match dérive ainsi, chaque synchro
+    // quotidienne suivante redonnait en silence à chaque match son propre
+    // verrouillage, un par un, au fil des jours — le Duel vu avant l'heure
+    // par Hugo n'était donc pas corrigé durablement par le 20 décembre.
+    const fake = fakeSupabase(seed());
+    const matchs = [
+      incoming("t1", "t2", "m1", "2026-11-07T13:00:00.000Z"),
+      incoming("t3", "t4", "m2", "2026-11-07T15:30:00.000Z"),
+      incoming("t5", "t6", "m3", "2026-11-07T18:00:00.000Z"),
+    ];
+
+    await syncCalendar(context(fake.client, matchs)); // premier passage : réaligne tout sur 12h55
+    await syncCalendar(context(fake.client, matchs)); // second passage : RIEN de neuf chez le fournisseur
+    await syncCalendar(context(fake.client, matchs)); // troisième, pour être sûr que ça tient
+
+    const locks = (fake.db.fixtures as Array<{ id: string; locks_at: string }>)
+      .map((f) => [f.id, f.locks_at] as const)
+      .sort(([a], [b]) => a.localeCompare(b));
+
+    assert.deepEqual(locks, [
+      ["f1", "2026-11-07T12:55:00.000Z"],
+      ["f2", "2026-11-07T12:55:00.000Z"],
+      ["f3", "2026-11-07T12:55:00.000Z"],
+    ]);
+  });
 });
